@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 @Configuration
 public class FirebaseConfig {
@@ -25,6 +26,9 @@ public class FirebaseConfig {
 
     @Value("${app.firebase.credentials-json:#{null}}")
     private String credentialsJson;
+
+    @Value("${FIREBASE_CREDENTIALS_BASE64:#{null}}")
+    private String firebaseCredentialsBase64;
 
     @PostConstruct
     public void initFirebase() {
@@ -46,30 +50,28 @@ public class FirebaseConfig {
         } catch (IOException e) {
             log.error("Falha ao inicializar Firebase Admin SDK: {}", e.getMessage());
             throw new RuntimeException("Não foi possível inicializar o Firebase. " +
-                    "Verifique se o arquivo de credenciais existe ou a variável FIREBASE_CREDENTIALS_JSON está configurada.", e);
+                    "Verifique as credenciais configuradas.", e);
         }
     }
 
-    /**
-     * Carrega as credenciais do Firebase.
-     * Prioridade:
-     *   1. Variável de ambiente FIREBASE_CREDENTIALS_JSON (JSON inline — ideal para deploy em cloud)
-     *   2. Arquivo no classpath (firebase-service-account.json — ideal para desenvolvimento local)
-     */
     private GoogleCredentials loadCredentials() throws IOException {
-        // 1. Tenta JSON inline (env var / application.yaml)
+        if (firebaseCredentialsBase64 != null && !firebaseCredentialsBase64.isBlank()) {
+            log.info("Carregando credenciais Firebase via FIREBASE_CREDENTIALS_BASE64.");
+            byte[] decoded = Base64.getDecoder().decode(firebaseCredentialsBase64.trim());
+            return GoogleCredentials.fromStream(new ByteArrayInputStream(decoded));
+        }
+
         if (credentialsJson != null && !credentialsJson.isBlank()) {
             log.info("Carregando credenciais Firebase via JSON inline (env var).");
             InputStream stream = new ByteArrayInputStream(credentialsJson.getBytes(StandardCharsets.UTF_8));
             return GoogleCredentials.fromStream(stream);
         }
 
-        // 2. Tenta arquivo no classpath
         log.info("Carregando credenciais Firebase do arquivo: {}", credentialsFile);
         ClassPathResource resource = new ClassPathResource(credentialsFile);
         if (!resource.exists()) {
             throw new IOException("Arquivo de credenciais Firebase não encontrado: " + credentialsFile +
-                    ". Coloque o arquivo em src/main/resources/ ou defina a variável FIREBASE_CREDENTIALS_JSON.");
+                    ". Coloque o arquivo em src/main/resources/ ou defina FIREBASE_CREDENTIALS_BASE64.");
         }
         return GoogleCredentials.fromStream(resource.getInputStream());
     }
